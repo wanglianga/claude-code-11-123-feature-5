@@ -29,6 +29,7 @@ interface Props {
   replay: ReplayPayload | null;
   onSelectSnapshot: (snapshotId: string) => void;
   onClearReplay: () => void;
+  onOpenMigration: () => void;
 }
 
 export default function PlayerView({
@@ -38,6 +39,7 @@ export default function PlayerView({
   replay,
   onSelectSnapshot,
   onClearReplay,
+  onOpenMigration,
 }: Props) {
   const toast = useToast();
   const mine = snapshots.filter((s) => s.projectId === projectId);
@@ -167,6 +169,7 @@ export default function PlayerView({
             </select>
             <button className="small-btn" onClick={restart}>重新开始</button>
             <button className="small-btn" onClick={doSave}>保存进度</button>
+            <button className="small-btn primary" onClick={onOpenMigration}>版本迁移</button>
             {replay && (
               <button className="small-btn danger" onClick={onClearReplay}>退出回放</button>
             )}
@@ -262,6 +265,7 @@ export default function PlayerView({
           {saves.length === 0 && <p className="muted">还没有存档。</p>}
           {saves.map((save) => {
             const valid = verifySaveBinding(save, activeSnapshot);
+            const prov = save.migratedFrom;
             return (
               <div key={save.saveId} className="choice-item" style={{ marginBottom: 8 }}>
                 <div className="flex-between">
@@ -272,6 +276,31 @@ export default function PlayerView({
                   场景：{getScene(project, save.state.sceneId)?.title ?? save.state.sceneId} · 步数 {save.history.length}
                 </div>
                 <div className="muted">{new Date(save.savedAt).toLocaleString()}</div>
+                {prov && (
+                  <div className="card" style={{ marginTop: 6, background: '#eff6ff' }}>
+                    <div className="muted">
+                      <strong>迁移来源</strong>：v{prov.sourceVersion} → v{prov.targetVersion} ·
+                      合同 {prov.contractId.slice(-8)} ·
+                      方式：{prov.method === 'direct' ? '直接转换' : '选择重放'}
+                      {prov.method === 'replay' ? `（成功重放 ${prov.replayedSteps} 步）` : ''}
+                    </div>
+                    <div className="muted" style={{ marginTop: 4 }}>
+                      核对哈希：旧档 {prov.sourceSaveContentHash} / 新发布 {prov.targetContentHash} ·
+                      幂等键 {prov.idempotencyKey}
+                    </div>
+                    {prov.changes.slice(0, 6).map((c, i) => (
+                      <div key={i} className="muted" style={{ fontSize: 12 }}>
+                        · {c.label}：{c.oldValue} → {c.newValue}（{c.basis}）
+                      </div>
+                    ))}
+                    {prov.changes.length > 6 && <div className="muted">…另有 {prov.changes.length - 6} 项差异</div>}
+                    {prov.conflictMessages.length > 0 && (
+                      <div className="muted" style={{ color: 'var(--danger)' }}>
+                        未迁移原因：{prov.conflictMessages.join('；')}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="row" style={{ marginTop: 6 }}>
                   <button className="small-btn primary" disabled={!valid} onClick={() => loadSave(save)}>读取</button>
                   <button className="small-btn danger" onClick={() => removeSave(save.saveId)}>删除</button>

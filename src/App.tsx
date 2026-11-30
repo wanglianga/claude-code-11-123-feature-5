@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { RouteStep, StoryProject, StorySnapshot } from './core/types';
+import type { MigrationContract, RouteStep, StoryProject, StorySnapshot } from './core/types';
 import { createSampleStory } from './core/sampleStory';
 import { createEmptyStory } from './state/projectFactory';
 import {
   deleteDraft,
+  deleteContract,
   listDrafts,
   listSnapshots,
+  listContracts,
   putSnapshot,
+  putContract,
   saveDraft,
 } from './db/storage';
 import { publishProject, draftMatchesSnapshot } from './core/publish';
@@ -17,8 +20,9 @@ import EditorView from './components/EditorView';
 import VerifyView from './components/VerifyView';
 import PublishView from './components/PublishView';
 import PlayerView from './components/PlayerView';
+import MigrationView from './components/MigrationView';
 
-type Tab = 'edit' | 'verify' | 'publish' | 'play';
+type Tab = 'edit' | 'verify' | 'publish' | 'play' | 'migrate';
 
 interface ReplayPayload {
   snapshotId: string;
@@ -30,6 +34,7 @@ function Workspace() {
   const [project, setProject] = useState<StoryProject | null>(null);
   const [drafts, setDrafts] = useState<StoryProject[]>([]);
   const [snapshots, setSnapshots] = useState<StorySnapshot[]>([]);
+  const [contracts, setContracts] = useState<MigrationContract[]>([]);
   const [tab, setTab] = useState<Tab>('edit');
   const [activeSnapshotId, setActiveSnapshotId] = useState<string | null>(null);
   const [replay, setReplay] = useState<ReplayPayload | null>(null);
@@ -37,10 +42,12 @@ function Workspace() {
 
   const refreshDrafts = () => listDrafts().then(setDrafts).catch(() => undefined);
   const refreshSnapshots = () => listSnapshots().then(setSnapshots).catch(() => undefined);
+  const refreshContracts = () => listContracts().then(setContracts).catch(() => undefined);
 
   useEffect(() => {
     refreshDrafts();
     refreshSnapshots();
+    refreshContracts();
   }, []);
 
   // 草稿自动保存（防抖）；草稿与快照分库存放，改草稿绝不触碰已发布作品
@@ -103,6 +110,20 @@ function Workspace() {
     setActiveSnapshotId(snapshotId);
     setReplay(null);
     setTab('play');
+  };
+
+  const saveContract = (contract: MigrationContract) => {
+    putContract(contract)
+      .then(() => refreshContracts())
+      .then(() => toast(`已保存 v${contract.sourceVersion} → v${contract.targetVersion} 迁移合同`, 'ok'))
+      .catch((e) => toast(`合同保存失败：${String(e)}`, 'err'));
+  };
+
+  const removeContract = (contractId: string) => {
+    deleteContract(contractId)
+      .then(() => refreshContracts())
+      .then(() => toast('迁移合同已删除', 'ok'))
+      .catch((e) => toast(`删除失败：${String(e)}`, 'err'));
   };
 
   // 验证视图的一键回放：只允许按“与当前草稿同内容”的已发布快照回放
@@ -171,6 +192,9 @@ function Workspace() {
         <button className={tab === 'play' ? 'active' : ''} onClick={() => setTab('play')}>
           玩家试玩
         </button>
+        <button className={tab === 'migrate' ? 'active' : ''} onClick={() => setTab('migrate')}>
+          版本迁移
+        </button>
       </div>
       {/* 四个视图保持挂载、按标签隐藏，保留各自的搜索结果/试玩进度等本地状态 */}
       <div style={{ flex: 1, minHeight: 0, display: tab === 'edit' ? 'block' : 'none' }}>
@@ -183,8 +207,11 @@ function Workspace() {
         <PublishView
           project={project}
           snapshots={snapshots}
+          contracts={contracts}
           onPublish={doPublish}
           onPlay={playSnapshot}
+          onSaveContract={saveContract}
+          onDeleteContract={removeContract}
         />
       </div>
       <div style={{ flex: 1, minHeight: 0, display: tab === 'play' ? 'block' : 'none' }}>
@@ -195,6 +222,16 @@ function Workspace() {
           replay={replay}
           onSelectSnapshot={playSnapshot}
           onClearReplay={() => setReplay(null)}
+          onOpenMigration={() => setTab('migrate')}
+        />
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: tab === 'migrate' ? 'block' : 'none' }}>
+        <MigrationView
+          projectId={project.id}
+          snapshots={snapshots}
+          contracts={contracts}
+          active={tab === 'migrate'}
+          onPlaySnapshot={playSnapshot}
         />
       </div>
     </div>

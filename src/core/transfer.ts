@@ -3,7 +3,15 @@
 
 import { validateProject, validateProjectShape } from './validation';
 import { uid } from './hash';
-import type { SaveSlot, StoryProject, StorySnapshot, StoryState } from './types';
+import { buildIdempotencyKey } from './migration';
+import type {
+  MigrationPreview,
+  SaveProvenance,
+  SaveSlot,
+  StoryProject,
+  StorySnapshot,
+  StoryState,
+} from './types';
 
 export interface ImportOutcome {
   ok: boolean;
@@ -77,4 +85,53 @@ export function verifySaveBinding(save: SaveSlot, snapshot: StorySnapshot): bool
     save.projectId === snapshot.projectId &&
     save.contentHash === snapshot.contentHash
   );
+}
+
+/**
+ * 依据一份“可行”的迁移预览创建带来源的新档（另存，不修改旧档）。
+ * 调用方必须先用 contractStillValid + 预览 feasible 把关，并在确认时重新核对旧档/新发布/映射哈希。
+ * 新档绑定目标快照；history 沿用旧档真实选择历史（本条自行补齐历史，不依赖其他扩展），
+ * 重放合同额外把重放步数与未迁移原因写入来源，供玩家回查实际采用方式。
+ */
+export function createMigratedSave(
+  preview: MigrationPreview,
+  sourceSave: SaveSlot,
+  targetSnapshot: StorySnapshot,
+  nowIso: string,
+): SaveSlot {
+  if (!preview.feasible || !preview.proposedState) {
+    throw new Error('迁移预览存在冲突或没有可落地的新状态，不能创建迁移档');
+  }
+  const contract = preview.contract;
+  const provenance: SaveProvenance = {
+    contractId: contract.contractId,
+    method: preview.method,
+    sourceSaveId: sourceSave.saveId,
+    sourceSnapshotId: contract.sourceSnapshotId,
+    sourceVersion: contract.sourceVersion,
+    sourceContentHash: contract.sourceContentHash,
+    targetSnapshotId: targetSnapshot.snapshotId,
+    targetVersion: targetSnapshot.version,
+    targetContentHash: targetSnapshot.contentHash,
+    sourceSaveContentHash: sourceSave.contentHash,
+    migratedAt: nowIso,
+    changes: structuredClone(preview.changes),
+    idempotencyKey: buildIdempotencyKey(sourceSave.saveId, contract.contractId, preview.method),
+    replayedSteps: preview.replaySteps.filter((r) => r.ok).length,
+    conflictMessages: preview.conflicts.map((c) => c.message),
+  };
+  const methodLabel = preview.method === 'direct' ? '直接转换' : '选择重放';
+  return {
+    format: 'branchwork-save/v1',
+    saveId: uid('save'),
+    snapshotId: targetSnapshot.snapshotId,
+    projectId: targetSnapshot.projectId,
+    contentHash: targetSnapshot.contentHash,
+    storyTitle: targetSnapshot.title,
+    label: `[迁移·${methodLabel}] ${sourceSave.label}`,
+    savedAt: nowIso,
+    state: structuredClone(preview.proposedState),
+    history: structuredClone(sourceSave.history),
+    migratedFrom: provenance,
+  };
 }

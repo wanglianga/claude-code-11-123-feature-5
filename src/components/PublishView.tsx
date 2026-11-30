@@ -1,16 +1,29 @@
-import type { StoryProject, StorySnapshot } from '../core/types';
+import type { MigrationContract, StoryProject, StorySnapshot } from '../core/types';
 import { contentHash } from '../core/hash';
 import { exportProjectFile } from '../core/transfer';
+import MigrationContractEditor from './MigrationContractEditor';
 
 interface Props {
   project: StoryProject;
   snapshots: StorySnapshot[];
+  contracts: MigrationContract[];
   onPublish: () => void;
   onPlay: (snapshotId: string) => void;
+  onSaveContract: (contract: MigrationContract) => void;
+  onDeleteContract: (contractId: string) => void;
 }
 
-export default function PublishView({ project, snapshots, onPublish, onPlay }: Props) {
+export default function PublishView({
+  project,
+  snapshots,
+  contracts,
+  onPublish,
+  onPlay,
+  onSaveContract,
+  onDeleteContract,
+}: Props) {
   const mine = snapshots.filter((s) => s.projectId === project.id);
+  const myContracts = contracts.filter((c) => c.projectId === project.id);
   const draftHash = contentHash(project);
 
   return (
@@ -55,6 +68,16 @@ export default function PublishView({ project, snapshots, onPublish, onPlay }: P
             </div>
           );
         })}
+      </div>
+
+      <div style={{ marginTop: 14 }}>
+        <MigrationContractEditor
+          projectId={project.id}
+          snapshots={snapshots}
+          contracts={myContracts}
+          onSave={onSaveContract}
+          onDelete={onDeleteContract}
+        />
       </div>
     </div>
   );
